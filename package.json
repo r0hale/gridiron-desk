@@ -1,0 +1,6 @@
+{
+  "name": "gridiron-desk",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test site/tests/*.test.js" }
+}
