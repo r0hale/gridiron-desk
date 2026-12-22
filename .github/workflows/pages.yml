@@ -43,8 +43,9 @@ jobs:
         env:
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
-        if: env.SUPABASE_URL != '' && env.SUPABASE_ANON_KEY != ''
-        run: curl -fsS -o /dev/null "$SUPABASE_URL/rest/v1/teams?select=id&limit=1" -H "apikey: $SUPABASE_ANON_KEY" || echo "Supabase ping failed (not fatal)"
+        if: vars.SUPABASE_URL != '' && vars.SUPABASE_ANON_KEY != ''
+        run: |
+          curl -fsS -o /dev/null "$SUPABASE_URL/rest/v1/teams?select=id&limit=1" -H "apikey: $SUPABASE_ANON_KEY" || echo "Supabase ping failed (not fatal)"
       - uses: actions/upload-pages-artifact@v3
         if: github.event_name != 'pull_request'
         with:
