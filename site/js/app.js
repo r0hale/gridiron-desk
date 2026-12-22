@@ -395,7 +395,8 @@ document.addEventListener('submit', async (e) => {
       return setPending({ kind: 'confirm', form: 'rankSave', src: fd.get('src'), showRank: true, rows: L.resolveRows(parsed, st.ctx.players) });
     }
   } catch (err) {
-    setPending({ kind: 'error', text: err.message || String(err) });
+    const text = err.message || String(err);
+    setPending({ kind: 'error', text: kind === 'auth' ? `Couldn't ${e.submitter?.value === 'up' ? 'create the account' : 'sign in'}: ${text}. Your teams are still saved in this browser.` : text });
   }
 });
 
