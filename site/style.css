@@ -1,0 +1,51 @@
+:root { --bg: #f6f7f4; --card: #fff; --ink: #1d2420; --muted: #66706a; --line: #dfe3dc; --accent: #154734; --accent2: #e9f2ec;
+  --good: #1f7a3f; --plus: #4f9a5c; --neutral: #8a8f87; --tough: #c27c20; --bad: #b3362b; }
+* { box-sizing: border-box; }
+body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--ink); }
+a { color: var(--accent); }
+.top { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; justify-content: space-between; padding: .75rem 1rem; background: var(--accent); color: #fff; }
+.top .muted { color: #cfe0d5; }
+.brand { display: flex; align-items: center; gap: .5rem; }
+.brand h1 { font-size: 1.2rem; margin: 0; letter-spacing: .02em; }
+.logo { width: 26px; height: 16px; border-radius: 50%; background: linear-gradient(90deg, transparent 45%, #fff 45% 55%, transparent 55%) center / 60% 3px no-repeat, #9a5b2e; }
+#account form { display: flex; gap: .35rem; flex-wrap: wrap; }
+#account input { width: 11rem; }
+.status { padding: .35rem 1rem; font-size: .85rem; background: var(--accent2); color: var(--accent); }
+.banner { margin: .75rem 1rem 0; padding: .6rem .8rem; border-left: 4px solid var(--tough); background: #fff7ea; }
+.tabs { display: flex; gap: .25rem; overflow-x: auto; padding: .5rem 1rem 0; border-bottom: 1px solid var(--line); background: var(--card); }
+.tabs button { border: 0; background: none; padding: .6rem .8rem; font: inherit; cursor: pointer; border-bottom: 3px solid transparent; white-space: nowrap; color: var(--muted); }
+.tabs button[aria-selected="true"] { color: var(--ink); border-color: var(--accent); font-weight: 600; }
+.switcher { padding: .5rem 1rem; }
+main { padding: 0 1rem 2rem; max-width: 1100px; }
+footer { padding: 1rem; font-size: .8rem; border-top: 1px solid var(--line); }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: .9rem 1rem; margin: .75rem 0; }
+.card h2 { font-size: 1.05rem; margin: 0 0 .6rem; }
+.card h3 { font-size: .95rem; margin: .8rem 0 .4rem; }
+.grid { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+.muted { color: var(--muted); }
+.small { font-size: .82rem; }
+input, select, textarea, button { font: inherit; }
+input, select, textarea { padding: .4rem .5rem; border: 1px solid var(--line); border-radius: 6px; background: #fff; max-width: 100%; }
+textarea { width: 100%; min-height: 7rem; }
+button { padding: .4rem .75rem; border: 1px solid var(--accent); border-radius: 6px; background: var(--accent); color: #fff; cursor: pointer; }
+button.ghost { background: #fff; color: var(--accent); }
+button.x { padding: .1rem .45rem; background: #fff; color: var(--bad); border-color: var(--line); }
+button:disabled { opacity: .5; cursor: default; }
+.row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .35rem 0; }
+table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+th, td { text-align: left; padding: .35rem .4rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-weight: 600; color: var(--muted); font-size: .8rem; text-transform: uppercase; letter-spacing: .03em; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.scroll { overflow-x: auto; }
+.tag { display: inline-block; padding: 0 .4rem; border-radius: 999px; font-size: .75rem; font-weight: 600; color: #fff; background: var(--neutral); }
+.tag.Smash { background: var(--good); } .tag.Plus { background: var(--plus); } .tag.Tough { background: var(--tough); }
+.tag.Avoid { background: var(--bad); } .tag.Bye { background: #555; } .tag.inj { background: var(--bad); }
+.tag.Strong { background: var(--good); } .tag.Solid { background: var(--plus); } .tag.Marginal { background: var(--neutral); }
+.tag.stale { background: var(--tough); }
+.note { font-size: .8rem; color: var(--muted); }
+.results { display: flex; flex-direction: column; gap: .2rem; margin-top: .3rem; }
+.results button { text-align: left; background: #fff; color: var(--ink); border-color: var(--line); }
+.verdict { font-size: 1.1rem; font-weight: 700; }
+.error { color: var(--bad); }
+.teamlist li { margin: .3rem 0; }
+@media (max-width: 600px) { .top { padding: .6rem .75rem; } main { padding: 0 .6rem 2rem; } th, td { padding: .3rem .25rem; } }

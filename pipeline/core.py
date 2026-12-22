@@ -1,4 +1,6 @@
 """Pure functions for the data job. No network, no files."""
+import re
+import unicodedata
 from datetime import datetime
 from statistics import mean, pstdev
 from zoneinfo import ZoneInfo
@@ -158,3 +160,27 @@ def bye_weeks(games, season):
         for t in (r.home_team, r.away_team):
             played.setdefault(to_sleeper(t), set()).add(int(r.week))
     return {t: next((w for w in weeks if w not in ws), None) for t, ws in played.items()}
+
+
+def norm_name(s):
+    s = unicodedata.normalize("NFKD", str(s)).encode("ascii", "ignore").decode().lower()
+    s = re.sub(r"[^a-z ]", "", s.replace("-", " "))
+    return " ".join(w for w in s.split() if w not in {"jr", "sr", "ii", "iii", "iv", "v"})
+
+
+def gsis_by_name(players, stats):
+    """Sleeper id -> nflverse player_id by (name, team, position), then by (name, position) when unique."""
+    exact, loose = {}, {}
+    for r in stats.itertuples():
+        n = norm_name(r.player_display_name)
+        exact[(n, to_sleeper(r.team), r.position)] = r.player_id
+        loose.setdefault((n, r.position), set()).add(r.player_id)
+    out = {}
+    for pid, p in players.items():
+        n = norm_name(p["name"])
+        hit = exact.get((n, p["team"], p["pos"]))
+        if not hit and len(loose.get((n, p["pos"]), ())) == 1:
+            hit = next(iter(loose[(n, p["pos"])]))
+        if hit:
+            out[pid] = hit
+    return out

@@ -5,10 +5,8 @@ Run: python -m pipeline.build [--out site/data]
 import argparse
 import io
 import json
-import re
 import sys
 import time
-import unicodedata
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -19,6 +17,7 @@ from pipeline import core
 
 SLEEPER = "https://api.sleeper.app"
 NFLVERSE = "https://github.com/nflverse/nflverse-data/releases/download"
+IDS_CSV = "https://raw.githubusercontent.com/dynastyprocess/data/master/files/db_playerids.csv"
 GAMES_CSV = "https://raw.githubusercontent.com/nflverse/nfldata/master/data/games.csv"
 POSITIONS = ["QB", "RB", "WR", "TE", "K", "DEF"]
 SKILL = ["QB", "RB", "WR", "TE"]
@@ -27,7 +26,8 @@ PROJ_KEYS = {
     "pts_ppr", "pts_half_ppr", "pts_std",
     "pass_yd", "pass_td", "pass_int", "pass_2pt", "pass_att", "pass_cmp",
     "rush_yd", "rush_td", "rush_2pt", "rush_att",
-    "rec", "rec_yd", "rec_td", "rec_2pt", "rec_tgt", "fum_lost",
+    "rec", "rec_yd", "rec_td", "rec_2pt", "rec_tgt", "fum_lost", "fum", "pass_fd", "rush_fd", "rec_fd",
+    "bonus_rec_rb", "bonus_rec_wr", "bonus_rec_te",
     "fgm", "fgm_0_19", "fgm_20_29", "fgm_30_39", "fgm_40_49", "fgm_50p", "fgmiss", "xpm", "xpmiss",
     "sack", "int", "fum_rec", "def_td", "safe", "blk_kick", "ff", "pts_allow", "yds_allow", "def_st_td",
 }
@@ -69,10 +69,18 @@ def get(url, params=None, kind="json", optional=False):
             time.sleep(2 ** attempt)
 
 
-def norm_name(s):
-    s = unicodedata.normalize("NFKD", str(s)).encode("ascii", "ignore").decode().lower()
-    s = re.sub(r"[^a-z ]", "", s.replace("-", " "))
-    return " ".join(w for w in s.split() if w not in {"jr", "sr", "ii", "iii", "iv", "v"})
+norm_name = core.norm_name
+
+
+def load_crosswalk():
+    """sleeper_id -> {gsis, espn} from the DynastyProcess public id table (fills gaps in Sleeper's own ids)."""
+    raw = get(IDS_CSV, kind="bytes", optional=True)
+    if not raw:
+        return {}
+    ids = pd.read_csv(io.BytesIO(raw), low_memory=False, dtype=str)
+    ids = ids[ids.sleeper_id.notna()]
+    clean = lambda v: None if pd.isna(v) or v in ("NA", "") else str(v).split(".")[0]
+    return {clean(r.sleeper_id): {"gsis": clean(r.gsis_id), "espn": clean(r.espn_id)} for r in ids.itertuples()}
 
 
 # --- inputs -----------------------------------------------------------------
@@ -97,43 +105,53 @@ def load_nflverse(season):
 
 
 def load_projections(season, weeks):
-    out = {}
+    """Per-week slim stat lines, plus Sleeper's PPR ADP where the projection rows carry it."""
+    out, adp = {}, {}
     params = [("season_type", "regular")] + [("position[]", p) for p in POSITIONS]
     for w in weeks:
         rows = get(f"{SLEEPER}/projections/nfl/{season}/{w}", params=params, optional=True) or []
         wk = {}
         for r in rows:
+            a = (r.get("stats") or {}).get("adp_dd_ppr")
+            if a and a < 999 and str(r["player_id"]) not in adp:
+                adp[str(r["player_id"])] = a
             st = {k: v for k, v in (r.get("stats") or {}).items() if k in PROJ_KEYS and v}
             if st.get("pts_ppr") or st.get("pts_std"):
                 wk[str(r["player_id"])] = st
         out[w] = wk
-    return out
+    return out, adp
 
 
-def fetch_weather(lat, lon, kickoff):
-    ko = datetime.fromisoformat(kickoff.replace("Z", "+00:00"))
-    day = ko.strftime("%Y-%m-%d")
-    end = (ko + timedelta(hours=4)).strftime("%Y-%m-%d")
+def fetch_weather(games):
+    """One Open-Meteo call for all outdoor games: [(key, lat, lon, kickoff_iso)] -> {key: weather}."""
+    if not games:
+        return {}
+    kos = [datetime.fromisoformat(k.replace("Z", "+00:00")) for *_, k in games]
     data = get("https://api.open-meteo.com/v1/forecast", optional=True, params={
-        "latitude": lat, "longitude": lon, "hourly": "temperature_2m,precipitation,wind_speed_10m",
-        "wind_speed_unit": "mph", "temperature_unit": "fahrenheit", "precipitation_unit": "inch",
-        "timezone": "UTC", "start_date": day, "end_date": end})
-    if not data or "hourly" not in data:
-        return None
-    h = data["hourly"]
-    idx = [i for i, t in enumerate(h["time"]) if ko <= datetime.fromisoformat(t + ":00+00:00") < ko + timedelta(hours=3)]
-    if not idx:
-        return None
-    return {
-        "wind_mph": round(max(h["wind_speed_10m"][i] or 0 for i in idx), 1),
-        "precip_in": round(max(h["precipitation"][i] or 0 for i in idx), 2),
-        "temp_f": round(h["temperature_2m"][idx[0]], 0),
-    }
+        "latitude": ",".join(str(g[1]) for g in games), "longitude": ",".join(str(g[2]) for g in games),
+        "hourly": "temperature_2m,precipitation,wind_speed_10m",
+        "wind_speed_unit": "mph", "temperature_unit": "fahrenheit", "precipitation_unit": "inch", "timezone": "UTC",
+        "start_date": min(kos).strftime("%Y-%m-%d"), "end_date": (max(kos) + timedelta(hours=4)).strftime("%Y-%m-%d")})
+    if not data:
+        return {}
+    data = data if isinstance(data, list) else [data]
+    out = {}
+    for (key, *_), ko, d in zip(games, kos, data):
+        h = d.get("hourly") or {}
+        idx = [i for i, t in enumerate(h.get("time", []))
+               if ko <= datetime.fromisoformat(t + ":00+00:00") < ko + timedelta(hours=3)]
+        if idx:
+            out[key] = {
+                "wind_mph": round(max(h["wind_speed_10m"][i] or 0 for i in idx), 1),
+                "precip_in": round(max(h["precipitation"][i] or 0 for i in idx), 2),
+                "temp_f": round(h["temperature_2m"][idx[0]] or 0),
+            }
+    return out
 
 
 # --- outputs ----------------------------------------------------------------
 
-def slim_players(raw, trending, byes):
+def slim_players(raw, trending, byes, xwalk):
     out = {}
     for pid, p in raw.items():
         pos = p.get("position")
@@ -146,7 +164,7 @@ def slim_players(raw, trending, byes):
             "age": p.get("age"), "exp": p.get("years_exp"), "bye": byes.get(p["team"]),
             "inj": p.get("injury_status"), "inj_part": p.get("injury_body_part"),
             "practice": p.get("practice_participation"),
-            "espn_id": str(p["espn_id"]) if p.get("espn_id") else None,
+            "espn_id": str(p["espn_id"]) if p.get("espn_id") else (xwalk.get(pid) or {}).get("espn"),
             "adp": rank if isinstance(rank, (int, float)) and rank < 1000 else None,
             "trend": trending.get(pid, 0),
         }
@@ -156,22 +174,23 @@ def slim_players(raw, trending, byes):
 def team_games(games, season, week, now, with_weather=True):
     """Per Sleeper team code: opponent, kickoff, implied totals, roof, weather."""
     g = games[(games.season == season) & (games.game_type == "REG") & (games.week == week)]
-    teams = {}
+    teams, outdoor = {}, []
     for _, r in g.iterrows():
         home_imp, away_imp = core.implied_totals(r.total_line, r.spread_line, r.home_moneyline, r.away_moneyline)
         kickoff = core.kickoff_utc(r.gameday, r.gametime)
         roof = r.roof if isinstance(r.roof, str) else "retractable"
-        weather = None
-        if with_weather and roof in ("outdoors", "open") and r.stadium_id in STADIUMS:
-            ko = datetime.fromisoformat(kickoff.replace("Z", "+00:00"))
-            if now - timedelta(hours=4) < ko < now + timedelta(days=10):
-                weather = fetch_weather(*STADIUMS[r.stadium_id], kickoff)
+        ko = datetime.fromisoformat(kickoff.replace("Z", "+00:00"))
+        if roof in ("outdoors", "open") and r.stadium_id in STADIUMS and now - timedelta(hours=4) < ko < now + timedelta(days=10):
+            outdoor.append((r.game_id, *STADIUMS[r.stadium_id], kickoff))
         for team, opp, imp, oimp, home in ((r.home_team, r.away_team, home_imp, away_imp, True),
                                            (r.away_team, r.home_team, away_imp, home_imp, False)):
             teams[core.to_sleeper(team)] = {
                 "opp": core.to_sleeper(opp), "home": home, "kickoff": kickoff, "implied": oneplace(imp),
-                "opp_implied": oneplace(oimp), "roof": roof, "stadium": r.stadium, "weather": weather,
+                "opp_implied": oneplace(oimp), "roof": roof, "stadium": r.stadium, "weather": None, "game": r.game_id,
             }
+    wx = fetch_weather(outdoor) if with_weather else {}
+    for t in teams.values():
+        t["weather"] = wx.get(t.pop("game"))
     return teams
 
 
@@ -240,9 +259,10 @@ def matchups(players, teams, tables, metrics_by_gsis, gsis_map, week):
             n = len(rank_allowed[pos])
             r = rank_allowed[pos].get(opp)
             if r and r <= 8:
-                notes.append(f"{opp} allow the {ordinal(r)}-most PPR points to {pos}s")
+                notes.append(f"{opp} allow the {'' if r == 1 else ordinal(r) + '-'}most PPR points to {pos}s")
             elif r and r > n - 8:
-                notes.append(f"{opp} allow the {ordinal(n - r + 1)}-fewest PPR points to {pos}s")
+                k = n - r + 1
+                notes.append(f"{opp} allow the {'' if k == 1 else ordinal(k) + '-'}fewest PPR points to {pos}s")
         elif pos == "K":
             score = core.k_edge(z_imp[team], dome=g["roof"] in core.INDOOR_ROOFS)
         else:
@@ -283,7 +303,8 @@ def main(argv=None):
                 get(f"{SLEEPER}/v1/players/nfl/trending/add", params={"lookback_hours": 48, "limit": 200})}
     stats, snaps, pbp, games = load_nflverse(season)
     byes = core.bye_weeks(games, season)
-    players = slim_players(raw_players, trending, byes)
+    xwalk = load_crosswalk()
+    players = slim_players(raw_players, trending, byes, xwalk)
 
     stats_weeks = set(int(w) for w in stats.week.unique()) if stats is not None else set()
     all_done = core.completed_weeks(games, season, stats_weeks, n=18)
@@ -301,7 +322,10 @@ def main(argv=None):
         return
 
     pweeks = core.projection_weeks(week)
-    proj = load_projections(season, range(week, core.LAST_REG_WEEK + 1))
+    proj, adp = load_projections(season, range(week, core.LAST_REG_WEEK + 1))
+    for pid, a in adp.items():
+        if pid in players:
+            players[pid]["adp"] = a
     ros = {}
     for wk in proj.values():
         for pid, st in wk.items():
@@ -312,7 +336,9 @@ def main(argv=None):
     meta["projWeeks"] = pweeks
 
     teams = team_games(games, season, week, now)
-    gsis_map = {pid: p.get("gsis_id").strip() for pid, p in raw_players.items() if p.get("gsis_id")}
+    gsis_map = core.gsis_by_name(players, stats) if stats is not None else {}
+    gsis_map.update({pid: x["gsis"] for pid, x in xwalk.items() if x.get("gsis")})
+    gsis_map.update({pid: p["gsis_id"].strip() for pid, p in raw_players.items() if (p.get("gsis_id") or "").strip()})
     if stats is not None and pbp is not None and all_done:
         tables = defense_tables(stats, pbp, all_done)
         metrics = usage(stats, snaps, pbp, last3)

@@ -191,3 +191,11 @@ test('offseason and week 18 do not crash', () => {
   const w18 = { ...ctx, meta: { ...ctx.meta, week: 18, projWeeks: [18] } };
   assert.ok(Number.isFinite(L.teamScore(w18, team, team.players)));
 });
+
+test('league setting helpers tolerate missing data', () => {
+  assert.equal(L.sleeperPreset(null), 'std');
+  assert.equal(L.sleeperPreset({ rec: 0.5 }), 'half');
+  assert.equal(L.espnPreset(undefined), 'std');
+  assert.deepEqual(L.espnSlots(null), []);
+  assert.deepEqual(L.espnSlots({ 0: 1, 2: 2, 23: 1, 20: 2 }), ['QB', 'RB', 'RB', 'FLEX', 'BN', 'BN']);
+});

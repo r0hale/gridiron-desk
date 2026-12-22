@@ -170,3 +170,23 @@ def test_bye_weeks():
     assert byes["NYJ"] == 2
     assert byes["KC"] is None
     assert "LAR" in byes and byes["LAR"] is None
+
+
+# --- id mapping -------------------------------------------------------------
+
+def test_gsis_by_name_uses_team_and_position_and_skips_ambiguous():
+    players = {
+        "1": {"name": "Mike Williams", "team": "LAR", "pos": "WR"},
+        "2": {"name": "Mike Williams", "team": "NYJ", "pos": "WR"},
+        "3": {"name": "Marvin Harrison Jr.", "team": "ARI", "pos": "WR"},
+        "4": {"name": "Josh Allen", "team": "BUF", "pos": "QB"},
+    }
+    stats = pd.DataFrame([
+        dict(player_id="g1", player_display_name="Mike Williams", team="LA", position="WR", week=3),
+        dict(player_id="g2", player_display_name="Mike Williams", team="NYJ", position="WR", week=3),
+        dict(player_id="g3", player_display_name="Marvin Harrison", team="ARI", position="WR", week=3),
+        dict(player_id="g4", player_display_name="Josh Allen", team="JAX", position="QB", week=3),
+        dict(player_id="g5", player_display_name="Josh Allen", team="BUF", position="QB", week=1),
+    ])
+    m = core.gsis_by_name(players, stats)
+    assert m == {"1": "g1", "2": "g2", "3": "g3", "4": "g5"}
