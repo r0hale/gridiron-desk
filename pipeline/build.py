@@ -164,6 +164,9 @@ def slim_players(raw, trending, byes, xwalk):
             "age": p.get("age"), "exp": p.get("years_exp"), "bye": byes.get(p["team"]),
             "inj": p.get("injury_status"), "inj_part": p.get("injury_body_part"),
             "practice": p.get("practice_participation"),
+            "inj_notes": p.get("injury_notes"),
+            "news": datetime.fromtimestamp(p["news_updated"] / 1000, timezone.utc).strftime("%Y-%m-%d")
+            if p.get("injury_status") and p.get("news_updated") else None,
             "espn_id": str(p["espn_id"]) if p.get("espn_id") else (xwalk.get(pid) or {}).get("espn"),
             "adp": rank if isinstance(rank, (int, float)) and rank < 1000 else None,
             "trend": trending.get(pid, 0),

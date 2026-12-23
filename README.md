@@ -13,6 +13,7 @@ Gridiron Desk only shows information. It never changes your lineup, never adds, 
    - **From screenshots**: upload one or more roster screenshots. Text is read on your device (images are never uploaded), then you confirm each match. If two players share a name, the row starts unticked and you pick by team and position.
 2. Set **Scoring** (PPR / Half / Standard), **Format** (redraft / dynasty) and **FAAB left** per team. Linked Sleeper teams use the league's own scoring for QB/RB/WR/TE.
 3. Switch teams with the **Team** menu. Use the other tabs.
+4. **Injuries** lists injured players on your teams (or everyone), refreshed with the daily data run, with an estimated return window.
 
 **Accounts (optional).** If the site owner has set up accounts, sign in with email + password and your teams and imported rankings sync across devices. Without an account everything is saved in your browser. Teams you made before signing in are uploaded the first time you sign in.
 
@@ -35,6 +36,10 @@ Data is rebuilt by a scheduled GitHub Action from public sources: Sleeper (playe
   - precipitation ≥ 0.1 in/hr (rain, or snow at ≤ 32°F): QB/WR/TE −0.15, K −0.2
   - RB and DEF are not adjusted. A note on the player says what was applied.
 - Usage metrics cover the last 3 *completed* weeks (a week with unfinished games is skipped): PPR average, season average, snap %, target share, air-yards share, WOPR, aDOT, EPA per target / rush / dropback, red-zone touches.
+
+**Injury return windows** are estimates from typical recovery times, not team reports: Questionable = game-time decision this week; Doubtful = back in 1–2 weeks; Out by body part (concussion 1–2 weeks, most muscle/joint sprains 1–3, knee/shoulder 1–4, MCL/high ankle/foot 2–6, fractures 4–8, pectoral 6–12, ACL/Achilles/Lisfranc = likely season-ending, unknown 1–3); IR/PUP at least 4 games. Coach's decisions, suspensions and non-football lists get no estimate.
+
+Team badges are plain colored tiles with the team code; no league or team logos are used.
 
 **Start/Sit.** score = this week's projection × (1 + 0.06 × edge), edge capped to ±2 (so at most ±12%). Out, Doubtful, IR, PUP, suspended, NA or on bye = 0. Within 0.5 points is called a coin flip. Each player gets a one-line reason (projection, matchup label and opponent, weather, injury).
 

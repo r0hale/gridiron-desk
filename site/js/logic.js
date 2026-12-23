@@ -164,7 +164,7 @@ export function startSit(ctx, ids, week, scoring) {
     const wx = (m.notes || []).find((n) => /wind|rain|snow/i.test(n));
     if (wx) bits.push(wx);
     if (p.inj) bits.push(p.inj);
-    return { id, proj, score: Math.round(score * 10) / 10, label: m.label || null, reason: bits.join(' · ') };
+    return { id, proj, score: Math.round(score * 10) / 10, label: m.label || null, reason: bits.join(', ') };
   }).sort((a, b) => b.score - a.score);
 }
 
@@ -368,4 +368,34 @@ export function searchUrls(name) {
     fp: `https://www.google.com/search?q=${encodeURIComponent(`site:fantasypros.com/nfl/players ${name}`)}`,
     wp: `https://www.google.com/search?q=${encodeURIComponent(`site:walterpicks.com ${name}`)}`,
   };
+}
+
+// --- injury return windows ---------------------------------------------------------
+// Typical games missed by body part (low, high). An estimate from common recovery times, not team news.
+const RECOVERY = [
+  [/acl|achilles|lisfranc|torn|rupture/i, 'season'],
+  [/high ankle/i, [2, 6]], [/mcl|pcl|meniscus/i, [2, 6]], [/fractur|broken/i, [4, 8]], [/pectoral/i, [6, 12]],
+  [/concussion/i, [1, 2]], [/illness|rest|personal/i, [0, 1]], [/foot/i, [2, 6]],
+  [/knee|shoulder/i, [1, 4]],
+  [/hamstring|groin|calf|quad|ankle|toe|back|neck|hip|rib|abdomen|oblique|wrist|hand|thumb|finger|elbow/i, [1, 3]],
+];
+const SEVERITY = { Questionable: 1, Doubtful: 2, Out: 3, PUP: 4, IR: 5, Sus: 6, NA: 7 };
+export const injurySeverity = (p) => SEVERITY[p?.inj] || 9;
+
+export function returnWindow(p, week) {
+  if (!p?.inj) return null;
+  const part = p.inj_part || '';
+  if (!(week >= 1 && week <= 18)) return { weeks: null, text: `${p.inj}${part ? ` (${part})` : ''}` };
+  if (/coach/i.test(part)) return { weeks: null, text: "Coach's decision: back whenever the coaches choose" };
+  if (p.inj === 'Sus') return { weeks: null, text: 'Suspended: check team news for the length' };
+  if (p.inj === 'NA') return { weeks: null, text: 'Not with the team: no estimate' };
+  if (p.inj === 'Questionable') return { weeks: [week, week], text: 'Game-time decision this week' };
+  const hit = RECOVERY.find(([re]) => re.test(part));
+  let range = p.inj === 'Doubtful' ? [1, 2] : hit ? hit[1] : [1, 3];
+  if (range === 'season') return { weeks: null, text: 'Likely season-ending injury' };
+  if (p.inj === 'IR' || p.inj === 'PUP') range = [Math.max(range[0], 4), Math.max(range[1], 6)]; // 4-game minimum
+  const [lo, hi] = [week + range[0], week + range[1]];
+  if (lo > 18) return { weeks: null, text: 'Not expected back this regular season' };
+  const span = hi > 18 ? `week ${lo} or later` : lo === hi ? `week ${lo}` : `weeks ${lo}–${hi}`;
+  return { weeks: [lo, Math.min(hi, 18)], text: `Likely back ${span}` };
 }

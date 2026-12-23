@@ -3,6 +3,7 @@ import * as S from './store.js';
 import { loadData } from './data.js';
 import { sleeperTeams, refreshSleeper, espnTeams } from './sources.js';
 import { readLines } from './ocr.js';
+import { teamBadge } from './teams.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -19,9 +20,9 @@ function who(id, opts = {}) {
   const p = P(id);
   if (!p) return `<span class="muted">Player not on an NFL team (Sleeper id ${esc(id)})</span>`;
   const m = st.ctx.matchups.players?.[id];
-  const inj = p.inj ? ` <span class="tag inj" title="${esc(p.inj_part || '')}">${esc(p.inj)}</span>` : '';
+  const inj = p.inj && opts.inj !== false ? ` <span class="tag inj sev${L.injurySeverity(p)}" title="${esc(p.inj_part || '')}">${esc(p.inj)}</span>` : '';
   const label = opts.label !== false && m?.label ? ` <span class="tag ${esc(m.label)}" title="Edge ${esc(m.edge ?? '')}">${esc(m.label)}</span>` : '';
-  return `<strong>${esc(p.name)}</strong> <span class="muted small">${esc(p.pos)} · ${esc(p.team)}</span>${inj}${label}`;
+  return `<span class="who">${teamBadge(p.team)}<strong>${esc(p.name)}</strong> <span class="pos">${esc(p.pos)}</span>${inj}${label}</span>`;
 }
 const notes = (id) => (st.ctx.matchups.players?.[id]?.notes || []).map((n) => `<div class="note">${esc(n)}</div>`).join('');
 
@@ -48,7 +49,7 @@ async function boot() {
     return;
   }
   const m = st.ctx.meta;
-  $('#weekinfo').textContent = `${m.season} · ${m.phase === 'regular' ? `Week ${m.week}` : m.phase === 'post' ? 'Playoffs' : 'Offseason'} · stats through week ${m.dataThrough ?? '–'} · updated ${new Date(m.generatedAt).toLocaleString()}`;
+  $('#weekinfo').textContent = `${m.season} season, ${m.phase === 'regular' ? `week ${m.week}` : m.phase === 'post' ? 'playoffs' : 'offseason'}. Stats through week ${m.dataThrough ?? '–'}. Data updated ${new Date(m.generatedAt).toLocaleString()}.`;
   const msg = m.message || L.seasonMessage(m);
   if (msg) { $('#banner').hidden = false; $('#banner').textContent = msg; }
   await S.init();
@@ -68,8 +69,8 @@ function render() {
   sel.innerHTML = st.teams.length ? st.teams.map((t) => `<option value="${esc(t.id)}"${t.id === team()?.id ? ' selected' : ''}>${esc(t.name)}</option>`).join('') : '<option>No teams yet</option>';
   sel.disabled = !st.teams.length;
   document.querySelectorAll('.tabs button').forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === st.tab));
-  $('.switcher').hidden = st.tab === 'rankings';
-  $('#view').innerHTML = { teams: viewTeams, startsit: viewStartSit, waivers: viewWaivers, trade: viewTrade, rankings: viewRankings }[st.tab]();
+  $('.switcher').hidden = st.tab === 'rankings' || st.tab === 'injuries';
+  $('#view').innerHTML = { teams: viewTeams, injuries: viewInjuries, startsit: viewStartSit, waivers: viewWaivers, trade: viewTrade, rankings: viewRankings }[st.tab]();
 }
 
 function renderAccount() {
@@ -107,7 +108,7 @@ function viewTeams() {
   const bench = lu.bench.map((id) => `<tr><td>BN</td><td>${who(id)}${notes(id)}</td><td class="num">${fmt(L.projection(st.ctx, id, week(), scoring(t)))}</td>
     <td><button class="x" data-action="remove" data-id="${esc(id)}" aria-label="Remove">×</button></td></tr>`).join('');
   const unknown = ref.unknown?.length ? `<p class="note">Not matched from ESPN: ${esc(ref.unknown.join(', '))}. Add them by search.</p>` : '';
-  return `<div class="card"><h2>${esc(t.name)} <span class="muted small">${esc(t.source)}${ref.season ? ` · ${esc(ref.season)}` : ''}</span></h2>
+  return `<div class="card"><h2>${esc(t.name)} <span class="muted small">${esc({ sleeper: 'Sleeper', espn: 'ESPN', manual: 'Built by hand' }[t.source] || t.source)}${ref.season ? `, ${esc(ref.season)}` : ''}</span></h2>
     <div class="row">
       <label>Scoring <select data-set="preset">${['ppr', 'half', 'std'].map((p) => `<option${scoring(t).preset === p ? ' selected' : ''} value="${p}">${{ ppr: 'PPR', half: 'Half PPR', std: 'Standard' }[p]}</option>`).join('')}</select></label>
       <label>Format <select data-set="format">${['redraft', 'dynasty'].map((f) => `<option${(ref.format || 'redraft') === f ? ' selected' : ''}>${f}</option>`).join('')}</select></label>
@@ -117,7 +118,7 @@ function viewTeams() {
     </div>
     ${scoring(t).custom ? '<p class="note">Using this league\'s own scoring for QB/RB/WR/TE.</p>' : ''}
     <h3>Best lineup, week ${esc(week())} <span class="muted small">${fmt(lu.total)} projected</span></h3>
-    <div class="scroll"><table><thead><tr><th>Slot</th><th>Player</th><th class="num">Proj</th><th></th></tr></thead><tbody>${lu.starters.map(row).join('')}${bench}</tbody></table></div>
+    <div class="scroll"><table class="lineup"><thead><tr><th>Slot</th><th>Player</th><th class="num">Proj</th><th></th></tr></thead><tbody>${lu.starters.map(row).join('')}${bench}</tbody></table></div>
     ${unknown}<h3>Add a player</h3>${searchBox('addplayer')}
     <p class="note">Lineup suggestion only. Set your real lineup in your league's app.</p></div>${add}`;
 }
@@ -137,12 +138,13 @@ function viewPending() {
 
 // Confirm checklist for screenshot / rankings imports. Ambiguous rows have no default pick.
 function confirmList(p, saveLabel) {
-  const opt = (id) => { const x = P(id); return `${x.name} · ${x.pos} · ${x.team}`; };
+  const opt = (id) => { const x = P(id); return `${x.name} (${x.pos}, ${x.team})`; };
   const rows = p.rows.map((r, i) => {
     const amb = !r.pick;
     const choices = r.matches.map((id) => `<option value="${esc(id)}"${id === r.pick ? ' selected' : ''}>${esc(opt(id))}</option>`).join('');
     return `<tr><td><input type="checkbox" name="use" value="${i}"${amb ? '' : ' checked'} aria-label="Use row"></td>
       <td>${p.showRank ? `${esc(r.rank)}. ` : ''}<span class="muted small">${esc(r.text || r.name)}</span></td>
+      <td class="badgecell" data-badge="${i}">${r.pick ? teamBadge(P(r.pick).team) : ''}</td>
       <td>${r.matches.length ? `<select name="pick${i}"><option value="">${amb ? 'Did you mean…? (pick one)' : 'Skip'}</option>${choices}</select>` : '<span class="muted small">No match: will be skipped</span>'}
       ${amb && r.matches.length > 1 ? '<div class="note">Several players match: check team and position.</div>' : ''}</td></tr>`;
   }).join('');
@@ -224,12 +226,38 @@ function viewTrade() {
   const side = (k) => tr[k].map((id) => `<div class="row">${who(id, { label: false })} <span class="muted small">${fmt(val(id))}</span>
     <button class="x" data-action="tradeRemove" data-side="${k}" data-id="${esc(id)}" aria-label="Remove">×</button></div>`).join('') || '<p class="muted small">Nobody yet.</p>';
   const v = tr.give.length || tr.get.length ? L.tradeVerdict(st.ctx, tr.give, tr.get, opts) : null;
-  return `<div class="card"><h2>Trade analyzer <span class="muted small">${opts.dynasty ? 'Dynasty' : 'Redraft'} · ${esc(opts.preset.toUpperCase())}</span></h2>
+  return `<div class="card"><h2>Trade analyzer <span class="muted small">${opts.dynasty ? 'Dynasty' : 'Redraft'}, ${esc({ ppr: 'PPR', half: 'Half PPR', std: 'Standard' }[opts.preset] || opts.preset)}</span></h2>
     <div class="grid"><div><h3>You give</h3>${side('give')}
-      <select data-action="tradeGiveSel"><option value="">Add from your roster…</option>${t.players.filter((id) => P(id) && !tr.give.includes(id)).map((id) => `<option value="${esc(id)}">${esc(P(id).name)} · ${esc(P(id).pos)}</option>`).join('')}</select></div>
+      <select data-action="tradeGiveSel"><option value="">Add from your roster…</option>${t.players.filter((id) => P(id) && !tr.give.includes(id)).map((id) => `<option value="${esc(id)}">${esc(P(id).name)} (${esc(P(id).pos)})</option>`).join('')}</select></div>
     <div><h3>You get</h3>${side('get')}${searchBox('tradeget')}</div></div>
-    ${v ? `<p class="verdict">${esc(v.verdict)}</p><p>You give ${fmt(v.give)} · you get ${fmt(v.get)} (${v.diffPct > 0 ? '+' : ''}${v.diffPct}%)</p>` : ''}
+    ${v ? `<p class="verdict">${esc(v.verdict)}</p><p>You give ${fmt(v.give)}, you get ${fmt(v.get)} (${v.diffPct > 0 ? '+' : ''}${v.diffPct}%)</p>` : ''}
     <p class="note">Value = rest-of-season projected points + name value (draft rank) + popularity (recent adds). Dynasty adds an age curve by position. Extra players in a package count less (100/85/70/55%). Within ±10% is called fair. Format is set per team on My Teams.</p></div>`;
+}
+
+// --- Injuries -----------------------------------------------------------------
+function viewInjuries() {
+  const scope = st.sel.injScope || (st.teams.length ? 'mine' : 'all');
+  const pos = st.sel.injPos || 'ALL';
+  const mine = new Set(st.teams.flatMap((t) => t.players));
+  const ros = st.ctx.proj.ros || {};
+  const list = Object.values(st.ctx.players)
+    .filter((p) => p.inj && (scope === 'all' || mine.has(p.id)) && (pos === 'ALL' || p.pos === pos))
+    .filter((p) => scope === 'mine' || ros[p.id] || p.adp || p.inj !== 'Out' || !/coach/i.test(p.inj_part || '')) // hide deep-bench healthy scratches
+    .sort((a, b) => L.injurySeverity(a) - L.injurySeverity(b) || (a.adp ?? 999) - (b.adp ?? 999));
+  const rows = list.map((p) => {
+    const w = L.returnWindow(p, st.ctx.meta.week);
+    const extra = [p.practice && `Practice: ${p.practice}`, p.inj_notes, p.news && `News ${new Date(p.news).toLocaleDateString()}`].filter(Boolean);
+    return `<tr><td>${who(p.id, { label: false, inj: false })}${scope === 'all' && mine.has(p.id) ? ' <span class="tag mine">Yours</span>' : ''}</td>
+      <td><span class="tag inj sev${L.injurySeverity(p)}">${esc(p.inj)}</span></td><td>${esc(p.inj_part || 'Not given')}</td>
+      <td>${esc(w?.text || '')}</td><td class="small muted">${extra.map(esc).join('<br>')}</td></tr>`;
+  }).join('');
+  const updated = new Date(st.ctx.meta.generatedAt).toLocaleString();
+  return `<div class="card"><h2>Injury report</h2>
+    <div class="row"><label>Show <select data-action="injScope"><option value="mine"${scope === 'mine' ? ' selected' : ''}>Players on my teams</option><option value="all"${scope === 'all' ? ' selected' : ''}>Everyone</option></select></label>
+      <label>Position <select data-action="injPos">${['ALL', 'QB', 'RB', 'WR', 'TE', 'K'].map((p) => `<option${p === pos ? ' selected' : ''}>${p}</option>`).join('')}</select></label></div>
+    <p class="note">From Sleeper's injury feed, refreshed daily (last update ${esc(updated)}). Return windows are estimates from typical recovery times for that injury, not team reports.</p>
+    <div class="scroll"><table><thead><tr><th>Player</th><th>Status</th><th>Injury</th><th>Estimated return</th><th>Details</th></tr></thead>
+    <tbody>${rows || `<tr><td colspan="5">${scope === 'mine' ? (st.teams.length ? 'Nobody on your teams is injured.' : 'Add a team to see your injured players, or switch to Everyone.') : 'No injuries listed.'}</td></tr>`}</tbody></table></div></div>`;
 }
 
 // --- Rankings -------------------------------------------------------------------
@@ -246,7 +274,7 @@ function viewRankings() {
   const cell = (x) => `<td class="num">${x ?? '–'}</td>`;
   const table = rows.map((r) => {
     const p = P(r.id), u = L.searchUrls(p.name);
-    return `<tr><td>${who(r.id, { label: false })}<div class="small"><a href="${esc(u.espn)}" target="_blank" rel="noopener">ESPN</a> · <a href="${esc(u.fp)}" target="_blank" rel="noopener">FantasyPros</a> · <a href="${esc(u.wp)}" target="_blank" rel="noopener">WalterPicks</a></div></td>
+    return `<tr><td>${who(r.id, { label: false })}<div class="links small"><a href="${esc(u.espn)}" target="_blank" rel="noopener">ESPN</a> <a href="${esc(u.fp)}" target="_blank" rel="noopener">FantasyPros</a> <a href="${esc(u.wp)}" target="_blank" rel="noopener">WalterPicks</a></div></td>
       ${cell(r.app)}${cell(r.espn)}${cell(r.fp)}${cell(r.wp)}<td class="num"><strong>${fmt(r.avg)}</strong></td></tr>`;
   }).join('');
   return `<div class="card"><h2>Rankings</h2>
@@ -327,7 +355,7 @@ function onPick(kind, id) {
 document.addEventListener('input', (e) => {
   const box = e.target.closest('[data-search]');
   if (!box || e.target.tagName !== 'INPUT') return;
-  $('.results', box).innerHTML = searchPlayers(e.target.value).map((p) => `<button type="button" data-pick="${esc(p.id)}">${esc(p.name)} <span class="muted small">${esc(p.pos)} · ${esc(p.team)}</span></button>`).join('');
+  $('.results', box).innerHTML = searchPlayers(e.target.value).map((p) => `<button type="button" data-pick="${esc(p.id)}">${teamBadge(p.team)} ${esc(p.name)} <span class="pos">${esc(p.pos)}</span></button>`).join('');
 });
 
 document.addEventListener('change', async (e) => {
@@ -339,6 +367,10 @@ document.addEventListener('change', async (e) => {
   if (el.dataset.set === 'format') return updateTeam({ source_ref: { ...t.source_ref, format: el.value } });
   if (el.dataset.set === 'faab') return updateTeam({ source_ref: { ...t.source_ref, faab_left: el.value === '' ? null : Math.max(0, parseInt(el.value, 10) || 0) } });
   if (el.dataset.action === 'tradeGiveSel' && el.value) { st.sel.trade.give.push(el.value); return render(); }
+  const bm = el.name?.match(/^pick(\d+)$/);
+  if (bm) { const cell = document.querySelector(`[data-badge="${bm[1]}"]`); if (cell) cell.innerHTML = el.value ? teamBadge(P(el.value).team) : ''; return; }
+  if (el.dataset.action === 'injScope') { st.sel.injScope = el.value; return render(); }
+  if (el.dataset.action === 'injPos') { st.sel.injPos = el.value; return render(); }
   if (el.dataset.action === 'rkPreset') { st.sel.rkPreset = el.value; return render(); }
   if (el.dataset.action === 'rkPos') { st.sel.rkPos = el.value; return render(); }
 });

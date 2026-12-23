@@ -199,3 +199,32 @@ test('league setting helpers tolerate missing data', () => {
   assert.deepEqual(L.espnSlots(null), []);
   assert.deepEqual(L.espnSlots({ 0: 1, 2: 2, 23: 1, 20: 2 }), ['QB', 'RB', 'RB', 'FLEX', 'BN', 'BN']);
 });
+
+// --- injury return windows
+const inj = (inj, part) => ({ id: 'x', pos: 'WR', team: 'KC', inj, inj_part: part });
+
+test('return window: questionable is this week, doubtful a week or two', () => {
+  assert.deepEqual(L.returnWindow(inj('Questionable', 'Ankle'), 16).weeks, [16, 16]);
+  assert.match(L.returnWindow(inj('Questionable', 'Ankle'), 16).text, /this week/i);
+  assert.deepEqual(L.returnWindow(inj('Doubtful', 'Hamstring'), 16).weeks, [17, 18]);
+});
+
+test('return window: out uses typical recovery by body part', () => {
+  assert.deepEqual(L.returnWindow(inj('Out', 'Concussion'), 10).weeks, [11, 12]);
+  assert.deepEqual(L.returnWindow(inj('Out', 'Knee - MCL'), 10).weeks, [12, 16]);
+  assert.deepEqual(L.returnWindow(inj('Out', 'Mystery'), 10).weeks, [11, 13]);
+  assert.match(L.returnWindow(inj('Out', "Coach's Decision"), 10).text, /coach/i);
+});
+
+test('return window: season-ending and past week 18', () => {
+  const acl = L.returnWindow(inj('IR', 'Knee - ACL'), 8);
+  assert.equal(acl.weeks, null);
+  assert.match(acl.text, /season/i);
+  assert.match(L.returnWindow(inj('IR', 'Ankle'), 16).text, /not expected back this regular season/i);
+  assert.equal(L.returnWindow(inj('IR', 'Ankle'), 8).weeks[0], 12); // IR: at least 4 games
+});
+
+test('return window: healthy or offseason', () => {
+  assert.equal(L.returnWindow(inj(null, null), 16), null);
+  assert.match(L.returnWindow(inj('Out', 'Ankle'), 0).text, /out/i);
+});
