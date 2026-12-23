@@ -32,3 +32,7 @@ create policy "own teams" on public.teams for all to authenticated
 drop policy if exists "own rankings" on public.imported_rankings;
 create policy "own rankings" on public.imported_rankings for all to authenticated
   using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+-- Newer Supabase projects don't grant table access automatically. Signed-in users only;
+-- the policies above still limit them to their own rows. Signed-out visitors get nothing.
+grant select, insert, update, delete on public.teams, public.imported_rankings to authenticated;
