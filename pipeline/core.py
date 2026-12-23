@@ -65,8 +65,14 @@ def zscores(values):
     return {k: 0.0 if v is None or sd == 0 else (v - mu) / sd for k, v in values.items()}
 
 
-def skill_edge(z_allowed, z_epa, z_implied):
-    return 0.45 * z_allowed + 0.25 * z_epa + 0.30 * z_implied
+DEFAULT_WEIGHTS = {"z_allowed": 0.45, "z_epa": 0.25, "z_implied": 0.30, "game_script": 0.0}
+
+
+def skill_edge(z_allowed, z_epa, z_implied, weights=None, z_margin=0.0):
+    """Matchup edge; weights and the game-script term (team's expected margin) come from pipeline/weights.json."""
+    w = {**DEFAULT_WEIGHTS, **(weights or {})}
+    return (w["z_allowed"] * z_allowed + w["z_epa"] * z_epa + w["z_implied"] * z_implied
+            + w["game_script"] * z_margin)
 
 
 def k_edge(z_implied, dome):
@@ -183,4 +189,32 @@ def gsis_by_name(players, stats):
             hit = next(iter(loose[(n, p["pos"])]))
         if hit:
             out[pid] = hit
+    return out
+
+
+def range_ratios(points):
+    """(floor, ceiling) as multiples of the player's average: 20th and 80th percentile weeks. Needs 4+ games."""
+    pts = pd.Series(points, dtype=float)
+    if len(pts) < 4 or pts.mean() <= 0:
+        return None
+    return round(pts.quantile(0.2) / pts.mean(), 2), round(pts.quantile(0.8) / pts.mean(), 2)
+
+
+OUT_STATUSES = {"Out", "IR", "Doubtful", "PUP", "Sus"}
+
+
+def teammate_out(shares, status):
+    """Who gains when a team's main target-getter (>= 18% of targets) or lead back (>= 35% of carries) is out.
+    shares: {id: {team, pos, tgt, car}}; status: {id: injury status}. Returns {beneficiary id: [{from, kind, share}]}."""
+    out = {}
+    for pid, s in shares.items():
+        if status.get(pid) not in OUT_STATUSES:
+            continue
+        for kind, key, ok, thr in (("targets", "tgt", {"WR", "TE"}, 0.18), ("carries", "car", {"RB"}, 0.35)):
+            if s["pos"] not in ok or s[key] < thr:
+                continue
+            for mate, m in shares.items():
+                if mate != pid and m["team"] == s["team"] and m["pos"] in ok and m[key] >= 0.05 \
+                        and status.get(mate) not in OUT_STATUSES:
+                    out.setdefault(mate, []).append({"from": pid, "kind": kind, "share": round(s[key], 2)})
     return out

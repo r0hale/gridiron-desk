@@ -38,6 +38,10 @@ jobs:
           python -m pytest -q pipeline
           npm test
       - name: Build data
+        env:
+          # Optional free key from the-odds-api.com (repo secret). Props only on the Thu/Sun runs and manual runs.
+          ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
+          FETCH_PROPS: ${{ (github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && github.event.schedule != '17 11 * * *')) && '1' || '0' }}
         run: python -m pipeline.build --out site/data
       - name: Keep Supabase project awake
         env:

@@ -190,3 +190,37 @@ def test_gsis_by_name_uses_team_and_position_and_skips_ambiguous():
     ])
     m = core.gsis_by_name(players, stats)
     assert m == {"1": "g1", "2": "g2", "3": "g3", "4": "g5"}
+
+
+# --- tuned weights / game script ----------------------------------------------
+
+def test_skill_edge_custom_weights_and_game_script():
+    w = {"z_allowed": 0.5, "z_epa": 0.2, "z_implied": 0.3, "game_script": -0.4}
+    assert core.skill_edge(1, 1, 1, weights=w, z_margin=1) == pytest.approx(0.6)
+    assert core.skill_edge(1, 1, 1, z_margin=5) == pytest.approx(1.0)  # default: no game-script term
+
+
+def test_range_ratios():
+    r = core.range_ratios([10, 10, 10, 10, 10])
+    assert r == (1.0, 1.0)
+    lo, hi = core.range_ratios([2, 8, 10, 12, 18])
+    assert lo < 1 < hi
+    assert core.range_ratios([10, 12, 14]) is None  # need 4+ games
+    assert core.range_ratios([0, 0, 0, 0]) is None
+
+
+def test_teammate_out_flags_beneficiaries():
+    shares = {  # season target / carry shares by player
+        "wr1": {"team": "PHI", "pos": "WR", "tgt": 0.28, "car": 0.0},
+        "wr2": {"team": "PHI", "pos": "WR", "tgt": 0.20, "car": 0.0},
+        "te1": {"team": "PHI", "pos": "TE", "tgt": 0.15, "car": 0.0},
+        "rb1": {"team": "PHI", "pos": "RB", "tgt": 0.08, "car": 0.60},
+        "rb2": {"team": "PHI", "pos": "RB", "tgt": 0.03, "car": 0.25},
+        "wr9": {"team": "DAL", "pos": "WR", "tgt": 0.30, "car": 0.0},
+    }
+    status = {"wr1": "Out", "rb1": "IR", "wr2": None, "te1": None, "rb2": "Questionable", "wr9": None}
+    out = core.teammate_out(shares, status)
+    assert out["wr2"][0]["from"] == "wr1" and out["wr2"][0]["kind"] == "targets"
+    assert "te1" in out
+    assert out["rb2"][0] == {"from": "rb1", "kind": "carries", "share": 0.6}
+    assert "wr9" not in out and "wr1" not in out

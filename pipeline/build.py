@@ -5,6 +5,7 @@ Run: python -m pipeline.build [--out site/data]
 import argparse
 import io
 import json
+import os
 import sys
 import time
 from datetime import datetime, timedelta, timezone
@@ -94,7 +95,8 @@ def load_nflverse(season):
     snaps = csv(f"snap_counts/snap_counts_{season}.csv")
     raw = get(f"{NFLVERSE}/pbp/play_by_play_{season}.parquet", kind="bytes", optional=True)
     cols = ["week", "season_type", "posteam", "defteam", "epa", "rush", "qb_dropback", "sack", "interception",
-            "fumble_lost", "play_type", "yardline_100", "rusher_player_id", "receiver_player_id", "pass_attempt"]
+            "fumble_lost", "play_type", "yardline_100", "rusher_player_id", "receiver_player_id", "pass_attempt",
+            "game_id", "play_id"]
     pbp = pd.read_parquet(io.BytesIO(raw), columns=cols) if raw else None
     games = pd.read_csv(io.BytesIO(get(GAMES_CSV, kind="bytes")), low_memory=False)
     if stats is not None:
@@ -233,9 +235,21 @@ def usage(stats, snaps, pbp, weeks):
     return core.player_metrics(stats, weeks, snap, touches.value_counts().to_dict())
 
 
-def matchups(players, teams, tables, metrics_by_gsis, gsis_map, week):
+WEIGHTS_FILE = Path(__file__).with_name("weights.json")
+
+
+def load_weights():
+    """Per-position edge weights from the backtest (pipeline/backtest.py); defaults if missing."""
+    if not WEIGHTS_FILE.exists():
+        return {}
+    return {pos: v["weights"] for pos, v in json.loads(WEIGHTS_FILE.read_text())["positions"].items()}
+
+
+def matchups(players, teams, tables, metrics_by_gsis, gsis_map, week, weights=None):
     allowed, rush_epa, db_epa, sack_rate, giveaway = tables
     z_imp = core.zscores({t: v["implied"] for t, v in teams.items()})
+    z_margin = core.zscores({t: v["implied"] - v["opp_implied"] if v["implied"] is not None and v["opp_implied"] is not None
+                             else None for t, v in teams.items()})
     z_neg_opp = core.zscores({t: -v["opp_implied"] if v["opp_implied"] is not None else None for t, v in teams.items()})
     z_sack = core.zscores({t: sack_rate.get(v["opp"]) for t, v in teams.items()})
     z_give = core.zscores({t: giveaway.get(v["opp"]) for t, v in teams.items()})
@@ -257,8 +271,8 @@ def matchups(players, teams, tables, metrics_by_gsis, gsis_map, week):
             continue
         opp = g["opp"]
         if pos in SKILL:
-            score = core.skill_edge(z_allowed[pos].get(opp, 0.0),
-                                    (z_rush if pos == "RB" else z_db).get(opp, 0.0), z_imp[team])
+            score = core.skill_edge(z_allowed[pos].get(opp, 0.0), (z_rush if pos == "RB" else z_db).get(opp, 0.0),
+                                    z_imp[team], weights=(weights or {}).get(pos), z_margin=z_margin[team])
             n = len(rank_allowed[pos])
             r = rank_allowed[pos].get(opp)
             if r and r <= 8:
@@ -285,6 +299,95 @@ def matchups(players, teams, tables, metrics_by_gsis, gsis_map, week):
 
 def ordinal(n):
     return f"{n}{'th' if 11 <= n % 100 <= 13 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
+
+
+def season_shares(stats):
+    """Season target and carry share on the player's current team, over the weeks he played for it."""
+    s = stats.fillna({"targets": 0, "carries": 0})
+    latest = s.sort_values("week").groupby("player_id").team.last()
+    team_wk = s.groupby(["team", "week"])[["targets", "carries"]].sum()
+    out = {}
+    for pid, g in s.groupby("player_id"):
+        team = latest[pid]
+        g = g[g.team == team]
+        tot = team_wk.loc[[(team, w) for w in g.week]].sum()
+        out[pid] = {"team": team, "tgt": round(float(_safe(g.targets.sum(), tot.targets)), 3),
+                    "car": round(float(_safe(g.carries.sum(), tot.carries)), 3)}
+    return out
+
+
+def _safe(a, b):
+    return a / b if b else 0.0
+
+
+def ngs_and_ftn(season, pbp, gsis_ids):
+    """Season Next Gen Stats (separation, rush yards over expected, time to throw) and FTN charting
+    (catchable / contested target rates per receiver, play-action rate per team). Missing files -> empty."""
+    per, team = {}, {}
+    for kind, cols in (("receiving", {"avg_separation": "separation"}),
+                       ("rushing", {"rush_yards_over_expected_per_att": "ryoe_per_att"}),
+                       ("passing", {"avg_time_to_throw": "time_to_throw"})):
+        raw = get(f"{NFLVERSE}/nextgen_stats/ngs_{kind}.csv.gz", kind="bytes", optional=True)
+        if not raw:
+            continue
+        d = pd.read_csv(io.BytesIO(raw), compression="gzip")
+        d = d[(d.season == season) & (d.season_type == "REG") & (d.week == 0) & d.player_gsis_id.isin(gsis_ids)]
+        for r in d.itertuples():
+            for src, dst in cols.items():
+                v = getattr(r, src)
+                if v == v:
+                    per.setdefault(r.player_gsis_id, {})[dst] = round(float(v), 2)
+    raw = get(f"{NFLVERSE}/ftn_charting/ftn_charting_{season}.csv", kind="bytes", optional=True)
+    if raw and pbp is not None and "play_id" in pbp:
+        f = pd.read_csv(io.BytesIO(raw), low_memory=False)
+        j = pbp.merge(f, left_on=["game_id", "play_id"], right_on=["nflverse_game_id", "nflverse_play_id"])
+        tg = j[(j.pass_attempt == 1) & j.receiver_player_id.notna()]
+        for pid, g in tg.groupby("receiver_player_id"):
+            if len(g) >= 10:
+                per.setdefault(pid, {}).update(catchable=round(float(g.is_catchable_ball.mean()), 2),
+                                               contested=round(float(g.is_contested_ball.mean()), 2))
+        db = j[j.qb_dropback == 1]
+        team = {core.to_sleeper(k): round(float(v), 2) for k, v in db.groupby("posteam").is_play_action.mean().items()}
+    return per, team
+
+
+def implied_prob(american):
+    a = float(american)
+    return 100 / (a + 100) if a > 0 else -a / (-a + 100)
+
+
+def td_props(events, players):
+    """Average anytime-TD probability across sportsbooks, matched to players on the two teams in each game."""
+    full = {p["name"]: p["team"] for p in players.values() if p["pos"] == "DEF"}
+    acc = {}
+    for ev in events:
+        teams = {full.get(ev.get("home_team")), full.get(ev.get("away_team"))} - {None}
+        by_name = {}
+        for pid, p in players.items():
+            if p["team"] in teams and p["pos"] != "DEF":
+                by_name.setdefault(core.norm_name(p["name"]), []).append(pid)
+        for bk in ev.get("bookmakers", []):
+            for mk in bk.get("markets", []):
+                if mk.get("key") != "player_anytime_td":
+                    continue
+                for o in mk.get("outcomes", []):
+                    ids = by_name.get(core.norm_name(o.get("description", "")), [])
+                    if o.get("name") in ("Yes", "Over") and len(ids) == 1:
+                        acc.setdefault(ids[0], []).append(implied_prob(o["price"]))
+    return {pid: round(sum(v) / len(v), 3) for pid, v in acc.items()}
+
+
+def load_td_props(players, now):
+    """Optional: needs a free The Odds API key in ODDS_API_KEY. Only games in the next 4 days, to save credits."""
+    key = os.environ.get("ODDS_API_KEY")
+    if not key or os.environ.get("FETCH_PROPS", "1") != "1":
+        return {}
+    base = "https://api.the-odds-api.com/v4/sports/americanfootball_nfl"
+    evs = get(f"{base}/events", params={"apiKey": key}, optional=True) or []
+    soon = [e for e in evs if now < datetime.fromisoformat(e["commence_time"].replace("Z", "+00:00")) < now + timedelta(days=4)]
+    odds = [get(f"{base}/events/{e['id']}/odds", optional=True,
+                params={"apiKey": key, "regions": "us", "markets": "player_anytime_td", "oddsFormat": "american"}) for e in soon]
+    return td_props([o for o in odds if o], players)
 
 
 def write(out_dir, name, obj):
@@ -350,13 +453,49 @@ def main(argv=None):
             m["avg"] = round(float(avg.get(gid, 0)), 2)
     else:
         tables, metrics = ({}, {}, {}, {}, {}), {}
-    mu = matchups(players, teams, tables, metrics, gsis_map, week)
+    sid_of = {g: sid for sid, g in gsis_map.items() if sid in players}
+    boosts, td = {}, {}
+    if stats is not None and all_done:
+        done_stats = stats[stats.week.isin(all_done)]
+        for gid, pts in done_stats.groupby("player_id").fantasy_points_ppr:  # floor / ceiling as multiples of average
+            r = core.range_ratios(list(pts))
+            if r and gid in metrics:
+                metrics[gid]["floor_r"], metrics[gid]["ceil_r"] = r
+        extra, play_action = ngs_and_ftn(season, pbp, set(sid_of))
+        for gid, vals in extra.items():
+            if gid in metrics:
+                metrics[gid].update(vals)
+        for t, v in play_action.items():
+            if t in teams:
+                teams[t]["play_action"] = v
+        shares = {sid_of[g]: {**v, "team": core.to_sleeper(v["team"]), "pos": players[sid_of[g]]["pos"]}
+                  for g, v in season_shares(done_stats).items() if g in sid_of}
+        boosts = core.teammate_out(shares, {sid: p["inj"] for sid, p in players.items()})
+    td = load_td_props(players, now)
+    mu = matchups(players, teams, tables, metrics, gsis_map, week, load_weights())
+    for sid, m in mu.items():
+        p, g = players[sid], teams.get(players[sid]["team"])
+        if sid in boosts:
+            m["boost"] = boosts[sid]
+            for b in boosts[sid]:
+                who = players[b["from"]]
+                m["notes"].append(f"{who['name']} is {who['inj']}: more {b['kind']} likely (he had {round(b['share'] * 100)}%)")
+        if g and p["pos"] in ("QB", "RB", "WR") and g["implied"] is not None and g["opp_implied"] is not None:
+            margin = g["implied"] - g["opp_implied"]
+            if margin >= 7:
+                m["notes"].append(f"Big favorite (by {margin:.1f}): expect more running late")
+            elif margin <= -7:
+                m["notes"].append(f"Big underdog (by {-margin:.1f}): expect more passing late")
+        if sid in td:
+            m["td"] = td[sid]
 
     write(out_dir, "meta", meta)
     write(out_dir, "players", players)
     write(out_dir, "matchups", {"week": week, "teams": teams, "players": mu})
     write(out_dir, "projections", {"weeks": {str(w): proj[w] for w in pweeks}, "ros": ros})
-    print(f"season {season} week {week}: {len(players)} players, {len(teams)} teams, data through week {meta['dataThrough']}")
+    wx = sum(1 for t in teams.values() if t["weather"]) // 2
+    print(f"season {season} week {week}: {len(players)} players, {len(teams)} teams, data through week {meta['dataThrough']}, "
+          f"weather for {wx} games, {len(boosts)} teammate-out boosts, {len(td)} TD props")
 
 
 if __name__ == "__main__":

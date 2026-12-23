@@ -67,6 +67,14 @@ export function weeklyScore(ctx, id, week, scoring) {
   return m && m.games > 0 ? 0.8 * proj + 0.2 * num(m.last3) : proj;
 }
 
+// Typical bad-week and good-week outcome for this week's projection (20th / 80th percentile of his weeks).
+export function projRange(ctx, id, week, scoring) {
+  const m = ctx.matchups?.players?.[id]?.metrics;
+  if (!m?.floor_r || !isUsable(ctx.players[id], week, ctx.meta.week)) return null;
+  const proj = projection(ctx, id, week, scoring);
+  return proj > 0 ? [Math.round(proj * m.floor_r * 10) / 10, Math.round(proj * m.ceil_r * 10) / 10] : null;
+}
+
 // --- best lineup ----------------------------------------------------------------
 export function bestLineup(roster, slots, scoreFn, posOf) {
   const score = new Map(roster.map((id) => [id, num(scoreFn(id))]));
@@ -163,6 +171,8 @@ export function startSit(ctx, ids, week, scoring) {
     if (m.label && m.label !== 'Neutral') bits.push(`${m.label} matchup${opp ? ` vs ${opp}` : ''}`);
     const wx = (m.notes || []).find((n) => /wind|rain|snow/i.test(n));
     if (wx) bits.push(wx);
+    if (m.boost?.length) bits.push(`${ctx.players[m.boost[0].from]?.name || 'A teammate'} out, more ${m.boost[0].kind}`);
+    if (Number.isFinite(m.td)) bits.push(`${Math.round(m.td * 100)}% to score (Vegas)`);
     if (p.inj) bits.push(p.inj);
     return { id, proj, score: Math.round(score * 10) / 10, label: m.label || null, reason: bits.join(', ') };
   }).sort((a, b) => b.score - a.score);

@@ -24,6 +24,40 @@ function who(id, opts = {}) {
   const label = opts.label !== false && m?.label ? ` <span class="tag ${esc(m.label)}" title="Edge ${esc(m.edge ?? '')}">${esc(m.label)}</span>` : '';
   return `<span class="who">${teamBadge(p.team)}<strong>${esc(p.name)}</strong> <span class="pos">${esc(p.pos)}</span>${inj}${label}</span>`;
 }
+// Kickoff, opponent and weather (or roof) for the player's game this week.
+function gameLine(id) {
+  const p = P(id), g = p && st.ctx.matchups.teams?.[p.team];
+  if (!g) return '';
+  const when = new Date(g.kickoff).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+  let sky;
+  if (g.roof === 'dome' || g.roof === 'closed') sky = 'Indoors';
+  else if (g.roof === 'retractable') sky = 'Retractable roof';
+  else if (g.weather) {
+    const w = g.weather;
+    sky = `${Math.round(w.temp_f)}°F, wind ${Math.round(w.wind_mph)} mph${w.precip_in >= 0.05 ? (w.temp_f <= 32 ? ', snow' : ', rain') : ''}`;
+  } else sky = 'Outdoors, forecast closer to kickoff';
+  return `<div class="game small">${g.home ? 'vs' : 'at'} ${esc(g.opp)}, ${esc(when)}. ${esc(sky)}</div>`;
+}
+
+// Usage and efficiency behind the projection.
+function usage(id) {
+  const m = st.ctx.matchups.players?.[id]?.metrics;
+  if (!m) return '';
+  const pct = (x) => `${Math.round(x * 100)}%`;
+  const bits = [
+    m.snap_pct != null && `${pct(m.snap_pct)} of snaps`,
+    m.target_share > 0 && `${pct(m.target_share)} of targets`,
+    m.separation != null && `${m.separation} yd separation`,
+    m.catchable != null && `${pct(m.catchable)} catchable targets`,
+    m.ryoe_per_att != null && `${m.ryoe_per_att > 0 ? '+' : ''}${m.ryoe_per_att} rush yd over expected per carry`,
+    m.time_to_throw != null && `${m.time_to_throw}s to throw`,
+    m.last3 != null && `${fmt(m.last3)} pts per game lately`,
+  ].filter(Boolean);
+  return bits.length ? `<div class="note">${esc(bits.join(', '))}</div>` : '';
+}
+
+const range = (id, t) => { const r = L.projRange(st.ctx, id, week(), scoring(t)); return r ? `${fmt(r[0])}–${fmt(r[1])}` : '–'; };
+
 const notes = (id) => (st.ctx.matchups.players?.[id]?.notes || []).map((n) => `<div class="note">${esc(n)}</div>`).join('');
 
 function searchBox(action, placeholder = 'Search players…') {
@@ -103,9 +137,9 @@ function viewTeams() {
   if (!t) return `<div class="card"><h2>Welcome</h2><p>Add a team to get start/sit, waiver and trade help. Nothing here ever changes your real league.</p></div>${add}`;
   const ref = t.source_ref || {};
   const lu = L.bestLineup(t.players, t.slots, (id) => (L.isUsable(P(id), week(), week()) ? L.projection(st.ctx, id, week(), scoring(t)) : 0), (id) => P(id)?.pos);
-  const row = (s) => `<tr><td>${esc(s.slot)}</td><td>${s.id ? who(s.id) + notes(s.id) : '<span class="muted">Empty: nobody usable</span>'}</td>
-    <td class="num">${s.id ? fmt(s.pts) : ''}</td><td>${s.id ? `<button class="x" data-action="remove" data-id="${esc(s.id)}" aria-label="Remove">×</button>` : ''}</td></tr>`;
-  const bench = lu.bench.map((id) => `<tr><td>BN</td><td>${who(id)}${notes(id)}</td><td class="num">${fmt(L.projection(st.ctx, id, week(), scoring(t)))}</td>
+  const row = (s) => `<tr><td>${esc(s.slot)}</td><td>${s.id ? who(s.id) + gameLine(s.id) + notes(s.id) : '<span class="muted">Empty: nobody usable</span>'}</td>
+    <td class="num">${s.id ? fmt(s.pts) : ''}</td><td class="num range">${s.id ? range(s.id, t) : ''}</td><td>${s.id ? `<button class="x" data-action="remove" data-id="${esc(s.id)}" aria-label="Remove">×</button>` : ''}</td></tr>`;
+  const bench = lu.bench.map((id) => `<tr><td>BN</td><td>${who(id)}${gameLine(id)}${notes(id)}</td><td class="num">${fmt(L.projection(st.ctx, id, week(), scoring(t)))}</td><td class="num range">${range(id, t)}</td>
     <td><button class="x" data-action="remove" data-id="${esc(id)}" aria-label="Remove">×</button></td></tr>`).join('');
   const unknown = ref.unknown?.length ? `<p class="note">Not matched from ESPN: ${esc(ref.unknown.join(', '))}. Add them by search.</p>` : '';
   return `<div class="card"><h2>${esc(t.name)} <span class="muted small">${esc({ sleeper: 'Sleeper', espn: 'ESPN', manual: 'Built by hand' }[t.source] || t.source)}${ref.season ? `, ${esc(ref.season)}` : ''}</span></h2>
@@ -117,10 +151,18 @@ function viewTeams() {
       <button class="ghost" data-action="rename">Rename</button><button class="ghost" data-action="delete">Delete team</button>
     </div>
     ${scoring(t).custom ? '<p class="note">Using this league\'s own scoring for QB/RB/WR/TE.</p>' : ''}
+    ${teammateBox(t)}
     <h3>Best lineup, week ${esc(week())} <span class="muted small">${fmt(lu.total)} projected</span></h3>
-    <div class="scroll"><table class="lineup"><thead><tr><th>Slot</th><th>Player</th><th class="num">Proj</th><th></th></tr></thead><tbody>${lu.starters.map(row).join('')}${bench}</tbody></table></div>
+    <div class="scroll"><table class="lineup"><thead><tr><th>Slot</th><th>Player</th><th class="num">Proj</th><th class="num" title="Typical bad week to good week">Range</th><th></th></tr></thead><tbody>${lu.starters.map(row).join('')}${bench}</tbody></table></div>
     ${unknown}<h3>Add a player</h3>${searchBox('addplayer')}
     <p class="note">Lineup suggestion only. Set your real lineup in your league's app.</p></div>${add}`;
+}
+
+function teammateBox(t) {
+  const hits = t.players.filter((id) => st.ctx.matchups.players?.[id]?.boost?.length);
+  if (!hits.length) return '';
+  const items = hits.map((id) => st.ctx.matchups.players[id].boost.map((b) => `<li>${who(id, { label: false })}: ${esc(P(b.from)?.name || 'teammate')} is ${esc(P(b.from)?.inj || 'out')}, so more ${esc(b.kind)} are open (he had ${Math.round(b.share * 100)}%).</li>`).join('')).join('');
+  return `<div class="alert"><h3>Teammate out</h3><ul>${items}</ul></div>`;
 }
 
 function viewPending() {
@@ -169,8 +211,8 @@ function viewStartSit() {
   if (res) {
     const [a, b] = res;
     verdict = `<p class="verdict">Start ${esc(P(a.id)?.name)}${a.score - b.score < 0.5 ? ' (coin flip)' : ''}</p>
-      <table><thead><tr><th>Player</th><th class="num">Proj</th><th class="num">Score</th><th>Why</th></tr></thead><tbody>${res.map((r) => `<tr><td>${who(r.id)}</td><td class="num">${fmt(r.proj)}</td><td class="num">${fmt(r.score)}</td><td class="small">${esc(r.reason)}</td></tr>`).join('')}</tbody></table>
-      <p class="note">Score = projection nudged up to ±12% by matchup edge (opponent, Vegas total, weather).</p>`;
+      <div class="scroll"><table><thead><tr><th>Player</th><th class="num">Proj</th><th class="num" title="Typical bad week to good week">Range</th><th class="num">Score</th><th>Why</th></tr></thead><tbody>${res.map((r) => `<tr><td>${who(r.id)}${gameLine(r.id)}${usage(r.id)}</td><td class="num">${fmt(r.proj)}</td><td class="num range">${range(r.id, t)}</td><td class="num">${fmt(r.score)}</td><td class="small">${esc(r.reason)}</td></tr>`).join('')}</tbody></table></div>
+      <p class="note">Score = projection nudged up to ±12% by matchup edge (opponent, Vegas total, game script, weather). Range = a typical bad week to a typical good week for this player: a wide range is boom-or-bust, a narrow one is steady.</p>`;
   }
   return `<div class="card"><h2>Who should I start? <span class="muted small">Week ${esc(week())}</span></h2>
     <p class="muted small">Tick two or more players.</p>

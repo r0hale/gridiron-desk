@@ -1,0 +1,33 @@
+name: Backtest matchup weights
+
+# Run by hand (Actions tab) once a season ends. Download the weights.json artifact and commit it to pipeline/ if it changed.
+on:
+  workflow_dispatch:
+    inputs:
+      train:
+        description: Training seasons (space separated)
+        default: "2023 2024"
+      test:
+        description: Held-out season
+        default: "2025"
+
+permissions:
+  contents: read
+
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r pipeline/requirements.txt
+      - env:
+          TRAIN: ${{ inputs.train }}
+          TEST: ${{ inputs.test }}
+        run: python -m pipeline.backtest --train $TRAIN --test "$TEST"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: weights
+          path: pipeline/weights.json

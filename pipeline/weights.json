@@ -1,0 +1,86 @@
+{
+  "trained_on": [
+    2023,
+    2024
+  ],
+  "tested_on": 2025,
+  "generated": "2026-12-23",
+  "positions": {
+    "QB": {
+      "weights": {
+        "z_allowed": 0.45,
+        "z_epa": 0.25,
+        "z_implied": 0.3,
+        "game_script": -0.063
+      },
+      "test_corr_current": 0.1266,
+      "test_corr_fitted": 0.0936,
+      "test_corr_with_game_script": 0.1342,
+      "fitted": {
+        "z_allowed": 0.331,
+        "z_epa": -0.222,
+        "z_implied": -0.21,
+        "z_margin": 0.237
+      },
+      "n_train": 898,
+      "n_test": 438
+    },
+    "RB": {
+      "weights": {
+        "z_allowed": 0.45,
+        "z_epa": 0.25,
+        "z_implied": 0.3,
+        "game_script": 0.0
+      },
+      "test_corr_current": 0.0823,
+      "test_corr_fitted": 0.0617,
+      "test_corr_with_game_script": 0.0785,
+      "fitted": {
+        "z_allowed": 0.644,
+        "z_epa": 0.1,
+        "z_implied": -0.124,
+        "z_margin": 0.131
+      },
+      "n_train": 2220,
+      "n_test": 1155
+    },
+    "WR": {
+      "weights": {
+        "z_allowed": 0.45,
+        "z_epa": 0.25,
+        "z_implied": 0.3,
+        "game_script": -0.387
+      },
+      "test_corr_current": 0.0162,
+      "test_corr_fitted": 0.0192,
+      "test_corr_with_game_script": 0.0422,
+      "fitted": {
+        "z_allowed": 0.309,
+        "z_epa": -0.011,
+        "z_implied": -0.379,
+        "z_margin": 0.301
+      },
+      "n_train": 3611,
+      "n_test": 1824
+    },
+    "TE": {
+      "weights": {
+        "z_allowed": 0.45,
+        "z_epa": 0.25,
+        "z_implied": 0.3,
+        "game_script": 0.0
+      },
+      "test_corr_current": 0.0815,
+      "test_corr_fitted": 0.0862,
+      "test_corr_with_game_script": 0.0779,
+      "fitted": {
+        "z_allowed": 0.013,
+        "z_epa": 0.477,
+        "z_implied": 0.24,
+        "z_margin": -0.27
+      },
+      "n_train": 1719,
+      "n_test": 909
+    }
+  }
+}

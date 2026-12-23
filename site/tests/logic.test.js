@@ -228,3 +228,18 @@ test('return window: healthy or offseason', () => {
   assert.equal(L.returnWindow(inj(null, null), 16), null);
   assert.match(L.returnWindow(inj('Out', 'Ankle'), 0).text, /out/i);
 });
+
+test('projection range scales floor and ceiling ratios; none without data', () => {
+  const c = { ...ctx, matchups: { players: { wr1: { edge: 0, metrics: { games: 3, last3: 16, floor_r: 0.5, ceil_r: 1.5 } } }, teams: {} } };
+  assert.deepEqual(L.projRange(c, 'wr1', 16, ppr), [8, 24]);
+  assert.equal(L.projRange(c, 'wr2', 16, ppr), null);
+  assert.equal(L.projRange(c, 'wr3', 16, ppr), null); // out this week
+});
+
+test('start/sit reason mentions teammate boost and TD odds', () => {
+  const c = { ...ctx, matchups: { teams: {}, players: { wr1: { edge: 0, label: 'Neutral', notes: [], td: 0.42, boost: [{ from: 'wr2', kind: 'targets', share: 0.25 }] }, wr2: { edge: 0, notes: [] } } } };
+  const [r] = L.startSit(c, ['wr1', 'wr2'], 16, ppr);
+  assert.equal(r.id, 'wr1');
+  assert.match(r.reason, /42% to score/);
+  assert.match(r.reason, /more targets/);
+});

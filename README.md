@@ -30,6 +30,7 @@ Data is rebuilt by a scheduled GitHub Action from public sources: Sleeper (playe
 - K: 0.7·z(implied total) + 0.3 in a dome.
 - DEF: 0.5·z(−opponent implied total) + 0.25·z(opponent sack rate per dropback) + 0.25·z(opponent giveaways per play).
 - Implied totals: favorite = (total + |spread|)/2, underdog = (total − |spread|)/2; the favorite is the team with the lower moneyline (else by spread sign).
+- **Game script** (backtested, see below): QB −0.06 and WR −0.39 × z(team's expected margin = implied total − opponent's). Big favorites lean on the run late, so their passing game does a little worse than the matchup alone suggests. RB and TE get no game-script term because it didn't help them on held-out data. Players on teams favored or dogged by 7+ get a note.
 - Labels: Smash ≥ 0.9, Plus ≥ 0.35, Neutral > −0.35, Tough > −0.9, else Avoid.
 - **Weather** (outdoor and open-roof games within 10 days; domes, closed and unknown retractable roofs are skipped), using the worst hour of the first three hours after kickoff:
   - wind ≥ 15 mph: QB/WR/TE −0.25, K −0.4; wind ≥ 20 mph: QB/WR/TE −0.5, K −0.8
@@ -40,6 +41,16 @@ Data is rebuilt by a scheduled GitHub Action from public sources: Sleeper (playe
 **Injury return windows** are estimates from typical recovery times, not team reports: Questionable = game-time decision this week; Doubtful = back in 1–2 weeks; Out by body part (concussion 1–2 weeks, most muscle/joint sprains 1–3, knee/shoulder 1–4, MCL/high ankle/foot 2–6, fractures 4–8, pectoral 6–12, ACL/Achilles/Lisfranc = likely season-ending, unknown 1–3); IR/PUP at least 4 games. Coach's decisions, suspensions and non-football lists get no estimate.
 
 Team badges are plain colored tiles with the team code; no league or team logos are used.
+
+**Floor and ceiling.** Each player's 20th and 80th percentile weeks this season (4+ games), as multiples of his average, applied to this week's projection. A wide range means boom-or-bust; a narrow one means steady.
+
+**Teammate out.** When a team's main target-getter (≥ 18% of targets, WR/TE) or lead back (≥ 35% of carries) is Out, Doubtful, on IR/PUP or suspended, healthy teammates at those positions (≥ 5% share) get flagged with the share that opened up. Shares are season-to-date on the player's current team, over the weeks he played.
+
+**Usage details** (Start/Sit): snap %, target share, Next Gen Stats separation, rush yards over expected per carry and time to throw (season, from nflverse), and FTN charting's catchable and contested target rates.
+
+**Vegas anytime-TD odds (optional).** Add a free [The Odds API](https://the-odds-api.com) key as a repo secret named `ODDS_API_KEY`. Props are fetched only on the Thursday and Sunday runs and manual runs (about 150 of the free 500 monthly requests), averaged across sportsbooks, and shown in Start/Sit reasons.
+
+**Backtest.** `python -m pipeline.backtest` (or the "Backtest matchup weights" workflow) rebuilds each 2023–2025 player-week using only earlier weeks, and checks how well the edge predicts beating the player's season average. It fits weights on 2023–24, tests on 2025, and writes `pipeline/weights.json`, which the data job reads. The 2026-12 run: the original weights beat refit ones on the held-out season (correlation QB 0.13, RB 0.08, TE 0.08, WR 0.02), so they stay; the game-script term raised QB to 0.13 and WR to 0.04 and was adopted for those two only. Small correlations are normal here: weekly fantasy scoring is mostly noise.
 
 **Start/Sit.** score = this week's projection × (1 + 0.06 × edge), edge capped to ±2 (so at most ±12%). Out, Doubtful, IR, PUP, suspended, NA or on bye = 0. Within 0.5 points is called a coin flip. Each player gets a one-line reason (projection, matchup label and opponent, weather, injury).
 
