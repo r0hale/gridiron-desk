@@ -103,8 +103,8 @@ function render() {
   sel.innerHTML = st.teams.length ? st.teams.map((t) => `<option value="${esc(t.id)}"${t.id === team()?.id ? ' selected' : ''}>${esc(t.name)}</option>`).join('') : '<option>No teams yet</option>';
   sel.disabled = !st.teams.length;
   document.querySelectorAll('.tabs button').forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === st.tab));
-  $('.switcher').hidden = st.tab === 'rankings' || st.tab === 'injuries';
-  $('#view').innerHTML = { teams: viewTeams, injuries: viewInjuries, startsit: viewStartSit, waivers: viewWaivers, trade: viewTrade, rankings: viewRankings }[st.tab]();
+  $('.switcher').hidden = ['rankings', 'injuries', 'weather'].includes(st.tab);
+  $('#view').innerHTML = { teams: viewTeams, injuries: viewInjuries, weather: viewWeather, startsit: viewStartSit, waivers: viewWaivers, trade: viewTrade, rankings: viewRankings }[st.tab]();
 }
 
 function renderAccount() {
@@ -274,6 +274,31 @@ function viewTrade() {
     <div><h3>You get</h3>${side('get')}${searchBox('tradeget')}</div></div>
     ${v ? `<p class="verdict">${esc(v.verdict)}</p><p>You give ${fmt(v.give)}, you get ${fmt(v.get)} (${v.diffPct > 0 ? '+' : ''}${v.diffPct}%)</p>` : ''}
     <p class="note">Value = rest-of-season projected points + name value (draft rank) + popularity (recent adds). Dynasty adds an age curve by position. Extra players in a package count less (100/85/70/55%). Within ±10% is called fair. Format is set per team on My Teams.</p></div>`;
+}
+
+// --- Weather ------------------------------------------------------------------
+function viewWeather() {
+  if (regularOnly()) return regularOnly();
+  const games = L.gamesList(st.ctx.matchups.teams);
+  const mine = new Set(st.teams.flatMap((t) => t.players));
+  const roofText = { dome: 'Dome', closed: 'Roof closed', retractable: 'Retractable roof', outdoors: 'Outdoors', open: 'Roof open' };
+  const rows = games.map((g) => {
+    const w = g.weather;
+    const effect = L.weatherImpact(w, g.roof);
+    const hit = /downgraded/.test(effect);
+    const forecast = w ? `${Math.round(w.temp_f)}°F, wind ${Math.round(w.wind_mph)} mph, ${w.precip_in >= 0.01 ? `${w.precip_in} in/hr ${w.temp_f <= 32 ? 'snow' : 'rain'}` : 'dry'}` : '–';
+    const yours = [...mine].filter((id) => [g.home, g.away].includes(P(id)?.team)).map((id) => who(id, { label: false })).join('<br>');
+    const when = new Date(g.kickoff).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    return `<tr${hit ? ' class="wx-hit"' : ''}><td class="game-cell">${teamBadge(g.away)} at ${teamBadge(g.home)}</td><td>${esc(when)}</td>
+      <td>${esc(g.stadium || '')}<div class="small muted">${esc(roofText[g.roof] || g.roof || '')}</div></td>
+      <td>${esc(forecast)}</td><td>${hit ? `<strong>${esc(effect)}</strong>` : esc(effect)}</td><td>${yours || '<span class="muted small">None</span>'}</td></tr>`;
+  }).join('');
+  const hits = games.filter((g) => /downgraded/.test(L.weatherImpact(g.weather, g.roof))).length;
+  return `<div class="card"><h2>Game weather, week ${esc(week())}</h2>
+    <p>${hits ? `${hits} game${hits > 1 ? 's' : ''} with weather that lowers passing and kicking grades.` : 'No games this week have weather bad enough to change grades.'}</p>
+    <p class="note">Forecasts from Open-Meteo for the first three hours after kickoff, refreshed with each data update and available about 10 days out. Wind of 15+ mph or steady rain or snow lowers QB, WR, TE and kicker grades; 20+ mph lowers them more. Domes and retractable roofs are ignored.</p>
+    <div class="scroll"><table class="wx"><thead><tr><th>Game</th><th>Kickoff</th><th>Stadium</th><th>Forecast</th><th>Fantasy effect</th><th>Your players</th></tr></thead>
+    <tbody>${rows || '<tr><td colspan="6">No games found for this week.</td></tr>'}</tbody></table></div></div>`;
 }
 
 // --- Injuries -----------------------------------------------------------------

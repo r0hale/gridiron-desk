@@ -243,3 +243,19 @@ test('start/sit reason mentions teammate boost and TD odds', () => {
   assert.match(r.reason, /42% to score/);
   assert.match(r.reason, /more targets/);
 });
+
+test('weather impact wording matches the grade adjustments', () => {
+  assert.equal(L.weatherImpact(null, 'outdoors'), 'Forecast not out yet');
+  assert.equal(L.weatherImpact(null, 'dome'), 'No weather effect');
+  assert.equal(L.weatherImpact({ wind_mph: 8, precip_in: 0, temp_f: 50 }, 'outdoors'), 'No weather effect');
+  assert.match(L.weatherImpact({ wind_mph: 22, precip_in: 0, temp_f: 40 }, 'outdoors'), /strong wind.*passing and kicking/i);
+  assert.match(L.weatherImpact({ wind_mph: 16, precip_in: 0.2, temp_f: 28 }, 'open'), /wind.*snow/i);
+});
+
+test('games list pairs both teams once, sorted by kickoff', () => {
+  const teams = {
+    KC: { opp: 'BUF', home: true, kickoff: '2026-12-27T21:25:00Z' }, BUF: { opp: 'KC', home: false, kickoff: '2026-12-27T21:25:00Z' },
+    NYJ: { opp: 'NE', home: false, kickoff: '2026-12-27T18:00:00Z' }, NE: { opp: 'NYJ', home: true, kickoff: '2026-12-27T18:00:00Z' },
+  };
+  assert.deepEqual(L.gamesList(teams).map((g) => [g.home, g.away]), [['NE', 'NYJ'], ['KC', 'BUF']]);
+});

@@ -89,6 +89,9 @@ td.range { color: var(--sideline); font-weight: 500; white-space: nowrap; }
 .alert h3 { margin-top: .2rem; }
 .alert ul { margin: .2rem 0 .3rem; padding-left: 1.1rem; }
 .alert li { margin: .25rem 0; }
+td.game-cell { white-space: nowrap; }
+table.wx { min-width: 780px; }
+tr.wx-hit td:first-child { box-shadow: inset 3px 0 0 var(--yellow); }
 .links { display: flex; gap: .7rem; margin-top: .15rem; }
 
 .tag { display: inline-block; padding: .1rem .45rem; border-radius: 4px; font: 600 .8rem/1.15 var(--cond); letter-spacing: .02em; background: var(--line-2); color: var(--chalk); }

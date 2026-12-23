@@ -14,6 +14,7 @@ Gridiron Desk only shows information. It never changes your lineup, never adds, 
 2. Set **Scoring** (PPR / Half / Standard), **Format** (redraft / dynasty) and **FAAB left** per team. Linked Sleeper teams use the league's own scoring for QB/RB/WR/TE.
 3. Switch teams with the **Team** menu. Use the other tabs.
 4. **Injuries** lists injured players on your teams (or everyone), refreshed with the daily data run, with an estimated return window.
+5. **Weather** shows every game this week with kickoff, stadium, roof, forecast and what it means for fantasy, plus which of your players are in each game.
 
 **Accounts (optional).** If the site owner has set up accounts, sign in with email + password and your teams and imported rankings sync across devices. Without an account everything is saved in your browser. Teams you made before signing in are uploaded the first time you sign in.
 

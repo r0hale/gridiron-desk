@@ -409,3 +409,23 @@ export function returnWindow(p, week) {
   const span = hi > 18 ? `week ${lo} or later` : lo === hi ? `week ${lo}` : `weeks ${lo}–${hi}`;
   return { weeks: [lo, Math.min(hi, 18)], text: `Likely back ${span}` };
 }
+
+// --- weather tab -------------------------------------------------------------------
+// Same thresholds as the data job's grade adjustment (pipeline/core.py weather_adjust).
+export function weatherImpact(w, roof) {
+  if (roof === 'dome' || roof === 'closed' || roof === 'retractable') return 'No weather effect';
+  if (!w) return 'Forecast not out yet';
+  const bits = [];
+  if (w.wind_mph >= 20) bits.push('strong wind');
+  else if (w.wind_mph >= 15) bits.push('wind');
+  if (w.precip_in >= 0.1) bits.push(w.temp_f <= 32 ? 'snow' : 'rain');
+  if (!bits.length) return 'No weather effect';
+  const s = bits.join(' and ');
+  return `${s[0].toUpperCase()}${s.slice(1)}: passing and kicking downgraded`;
+}
+
+export function gamesList(teams = {}) {
+  return Object.entries(teams).filter(([, g]) => g.home)
+    .map(([home, g]) => ({ ...g, home, away: g.opp }))
+    .sort((a, b) => a.kickoff.localeCompare(b.kickoff));
+}
